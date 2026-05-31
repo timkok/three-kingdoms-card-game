@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>群雄逐鹿 - 三国卡牌对决</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <main class="game-shell">
+      <section class="topbar" aria-label="游戏状态">
+        <div>
+          <h1>群雄逐鹿</h1>
+          <p>四人身份局 · 第 <span id="roundNo">1</span> 轮</p>
+        </div>
+        <div class="resource-strip">
+          <div class="resource">
+            <span>牌堆</span>
+            <strong id="deckCount">0</strong>
+          </div>
+          <div class="resource">
+            <span>弃牌</span>
+            <strong id="discardCount">0</strong>
+          </div>
+          <button id="newGameBtn" class="icon-button" type="button" title="重新开局">↻</button>
+        </div>
+      </section>
+
+      <section class="table">
+        <aside class="log-panel" aria-label="战斗记录">
+          <div class="panel-heading">
+            <h2>战斗记录</h2>
+            <button id="clearLogBtn" type="button">清空</button>
+          </div>
+          <ol id="battleLog" class="battle-log"></ol>
+        </aside>
+
+        <section class="board" aria-label="战场">
+          <div id="players" class="players"></div>
+
+          <div class="center-field">
+            <div class="pile deck-pile">
+              <span>牌堆</span>
+              <strong id="deckBadge">0</strong>
+            </div>
+            <div id="lastCard" class="last-card">
+              <span>最近出牌</span>
+              <strong>未出牌</strong>
+            </div>
+            <div class="pile discard-pile">
+              <span>弃牌</span>
+              <strong id="discardBadge">0</strong>
+            </div>
+          </div>
+        </section>
+
+        <aside class="action-panel" aria-label="行动">
+          <div class="turn-card">
+            <span id="phaseLabel">准备阶段</span>
+            <strong id="currentPlayerName">关羽</strong>
+            <p id="promptText">抽两张牌，然后选择手牌出牌。</p>
+          </div>
+          <button id="playBtn" class="primary-action" type="button" disabled>出牌</button>
+          <button id="endTurnBtn" class="secondary-action" type="button">结束阶段</button>
+          <button id="helpBtn" class="secondary-action" type="button">锦囊说明</button>
+          <div class="timer">
+            <span>行动值</span>
+            <strong id="actionCount">1</strong>
+          </div>
+        </aside>
+      </section>
+
+      <section class="hand-zone" aria-label="你的手牌">
+        <div class="hand-header">
+          <span>你的手牌</span>
+          <strong id="handCount">0 / 6</strong>
+        </div>
+        <div id="hand" class="hand"></div>
+      </section>
+    </main>
+
+    <dialog id="helpDialog">
+      <form method="dialog">
+        <button class="dialog-close" value="close" aria-label="关闭">×</button>
+        <h2>卡牌规则</h2>
+        <dl>
+          <dt>杀</dt>
+          <dd>对一名存活角色造成 1 点伤害；对方若有“闪”会自动响应。</dd>
+          <dt>闪</dt>
+          <dd>防御“杀”，不能主动打出。</dd>
+          <dt>桃</dt>
+          <dd>回复自己 1 点体力，不能超过上限。</dd>
+          <dt>决斗</dt>
+          <dd>指定一名角色，双方比拼气势；失败者受到 1 点伤害。</dd>
+          <dt>过河拆桥</dt>
+          <dd>弃置目标一张手牌。</dd>
+        </dl>
+      </form>
+    </dialog>
+
+    <script src="script.js"></script>
+  </body>
+</html>
