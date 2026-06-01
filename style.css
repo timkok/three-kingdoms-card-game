@@ -90,6 +90,8 @@ p {
 .resource-strip {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 10px;
 }
 
@@ -103,10 +105,18 @@ p {
   place-items: center;
 }
 
+.resource.wide {
+  min-width: 108px;
+}
+
 .resource strong {
   color: #e9b060;
   font-size: 22px;
   line-height: 1;
+}
+
+.resource.wide strong {
+  font-size: 17px;
 }
 
 .icon-button {
@@ -258,6 +268,20 @@ p {
   outline-offset: 3px;
 }
 
+.hero.current-turn {
+  border-color: #f0d68f;
+  box-shadow: 0 0 0 3px rgba(240, 214, 143, 0.2), 0 18px 40px rgba(0, 0, 0, 0.44);
+}
+
+.hero.targetable {
+  cursor: pointer;
+}
+
+.hero.targetable:hover {
+  outline: 3px solid rgba(97, 168, 92, 0.72);
+  outline-offset: 3px;
+}
+
 .hero-header {
   display: flex;
   align-items: center;
@@ -301,6 +325,30 @@ p {
   inset: auto 0 0;
   height: 42%;
   background: linear-gradient(transparent, rgba(139, 46, 37, 0.74));
+}
+
+.role-badge,
+.turn-badge {
+  position: absolute;
+  z-index: 2;
+  left: 10px;
+  display: inline-grid;
+  min-height: 25px;
+  place-items: center;
+  padding: 2px 8px;
+  border: 1px solid rgba(244, 221, 163, 0.38);
+  color: #f4dda3;
+  background: rgba(13, 11, 9, 0.62);
+  font-size: 13px;
+}
+
+.role-badge {
+  top: 8px;
+}
+
+.turn-badge {
+  bottom: 8px;
+  color: #abd783;
 }
 
 .hero-meta {
@@ -381,6 +429,13 @@ p {
   background: linear-gradient(160deg, rgba(31, 55, 39, 0.84), rgba(29, 17, 12, 0.86));
 }
 
+.objective-card,
+.status-card {
+  padding: 12px;
+  border: 1px solid rgba(212, 180, 106, 0.32);
+  background: rgba(12, 10, 8, 0.54);
+}
+
 .turn-card strong {
   display: block;
   margin: 8px 0;
@@ -388,10 +443,35 @@ p {
   font-size: 28px;
 }
 
-.turn-card p {
+.turn-card p,
+.objective-card p {
   color: #cdbb8d;
   font-size: 14px;
   line-height: 1.5;
+}
+
+.objective-card span,
+.status-card span {
+  display: block;
+  margin-bottom: 5px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.status-card {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px 10px;
+  align-items: center;
+}
+
+.status-card span {
+  margin: 0;
+}
+
+.status-card strong {
+  color: #f1d79b;
+  text-align: right;
 }
 
 .primary-action,
@@ -487,6 +567,15 @@ p {
   font-weight: 800;
 }
 
+.card-type {
+  position: absolute;
+  top: 32px;
+  right: 8px;
+  color: #674b2f;
+  font-size: 12px;
+  font-weight: 800;
+}
+
 .card-art {
   display: grid;
   height: 70px;
@@ -515,6 +604,47 @@ p {
   text-align: center;
 }
 
+.card-hint {
+  display: block;
+  min-height: 16px;
+  margin-top: 5px;
+  color: #7d2d24;
+  font-size: 11px;
+  line-height: 1.25;
+  text-align: center;
+}
+
+.card:not(.unplayable) .card-hint {
+  color: #22612b;
+}
+
+.game-over-panel {
+  max-width: 1540px;
+  margin: 12px auto 0;
+  padding: 16px 18px;
+  border: 1px solid rgba(212, 180, 106, 0.5);
+  background: linear-gradient(135deg, rgba(35, 70, 48, 0.9), rgba(54, 24, 18, 0.9));
+  box-shadow: var(--shadow);
+}
+
+.game-over-panel h2 {
+  color: #f4dda3;
+  font-size: 28px;
+}
+
+.game-over-panel p {
+  margin-top: 8px;
+  color: #e5d2a0;
+  line-height: 1.5;
+}
+
+.game-over-panel ol {
+  margin: 10px 0 0;
+  padding-left: 22px;
+  color: #d8c593;
+  line-height: 1.45;
+}
+
 dialog {
   width: min(520px, calc(100vw - 32px));
   border: 1px solid var(--line);
@@ -535,6 +665,11 @@ dialog form {
 dialog h2 {
   margin-bottom: 16px;
   color: #f1d99f;
+}
+
+dialog h3 {
+  margin: 18px 0 8px;
+  color: #d7b86d;
 }
 
 dialog dt {
@@ -575,8 +710,13 @@ dialog dd {
     align-items: stretch;
   }
 
-  .turn-card {
+  .turn-card,
+  .objective-card {
     grid-column: span 4;
+  }
+
+  .status-card {
+    grid-column: span 2;
   }
 
   .timer {
@@ -606,6 +746,10 @@ dialog dd {
   .resource {
     flex: 1;
     min-width: 0;
+  }
+
+  .resource.wide {
+    min-width: calc(50% - 5px);
   }
 
   .icon-button {
@@ -670,7 +814,9 @@ dialog dd {
     grid-template-columns: 1fr 1fr;
   }
 
-  .turn-card {
+  .turn-card,
+  .objective-card,
+  .status-card {
     grid-column: span 2;
   }
 
