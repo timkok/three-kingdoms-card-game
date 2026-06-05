@@ -11,7 +11,7 @@
       <section class="topbar" aria-label="游戏状态">
         <div>
           <h1>群雄逐鹿</h1>
-          <p>四人身份局 · 第 <span id="roundNo">1</span> 轮</p>
+          <p>四人身份局 · 第 <span id="roundNo">0</span> 轮</p>
         </div>
         <div class="resource-strip">
           <div class="resource wide">
@@ -24,15 +24,17 @@
           </div>
           <div class="resource">
             <span>牌堆</span>
-            <strong id="deckCount">0</strong>
+            <strong id="deckCount">未开始</strong>
           </div>
           <div class="resource">
             <span>弃牌</span>
-            <strong id="discardCount">0</strong>
+            <strong id="discardCount">未开始</strong>
           </div>
           <button id="newGameBtn" class="icon-button" type="button" title="重新开局">↻</button>
         </div>
       </section>
+
+      <section id="diagnosticBanner" class="diagnostic-banner" hidden aria-live="assertive"></section>
 
       <section class="table">
         <aside class="log-panel" aria-label="战斗记录">
@@ -49,55 +51,85 @@
           <div class="center-field">
             <div class="pile deck-pile">
               <span>牌堆</span>
-              <strong id="deckBadge">0</strong>
+              <strong id="deckBadge">未开始</strong>
             </div>
             <div id="lastCard" class="last-card">
               <span>最近出牌</span>
-              <strong id="lastCardName">未出牌</strong>
+              <strong id="lastCardName">未开始</strong>
             </div>
             <div class="pile discard-pile">
               <span>弃牌</span>
-              <strong id="discardBadge">0</strong>
+              <strong id="discardBadge">未开始</strong>
             </div>
           </div>
         </section>
 
         <aside class="action-panel" aria-label="行动">
           <div class="turn-card">
-            <span id="phaseLabel">准备阶段</span>
-            <strong id="currentPlayerName">关羽</strong>
-            <p id="promptText">抽两张牌，然后选择手牌出牌。</p>
+            <span id="phaseLabel">待开始</span>
+            <strong id="currentPlayerName">未开始</strong>
+            <p id="promptText">点击“开始游戏”开始一局。</p>
           </div>
-          <div class="objective-card">
+          <div class="objective-card" hidden>
             <span>你的目标</span>
-            <p id="objectiveText">你的身份：【主公】。目标：消灭反贼和内奸。</p>
+            <p id="objectiveText">开始游戏后显示身份目标。</p>
           </div>
-          <div class="status-card">
+          <div class="status-card" hidden>
             <span>最近出牌</span>
-            <strong id="statusLastCard">未出牌</strong>
+            <strong id="statusLastCard">未开始</strong>
             <span>行动值</span>
-            <strong id="statusAction">1</strong>
+            <strong id="statusAction">0</strong>
           </div>
           <button id="startGameBtn" class="primary-action" type="button">开始游戏</button>
-          <button id="playBtn" class="primary-action" type="button" disabled>出牌</button>
-          <button id="endTurnBtn" class="secondary-action" type="button">结束阶段</button>
+          <button id="playBtn" class="primary-action" type="button" disabled hidden>出牌</button>
+          <button id="endTurnBtn" class="secondary-action" type="button" hidden>结束阶段</button>
           <button id="helpBtn" class="secondary-action" type="button">规则说明</button>
-          <div class="timer">
+          <button id="debugToggleBtn" class="secondary-action debug-only" type="button" hidden>调试</button>
+          <button id="copySeedBtn" class="secondary-action" type="button" hidden>复制复现链接</button>
+          <div class="timer" hidden>
             <span>行动值</span>
-            <strong id="actionCount">1</strong>
+            <strong id="actionCount">0</strong>
           </div>
         </aside>
       </section>
 
       <section id="gameOverPanel" class="game-over-panel" hidden aria-live="polite"></section>
 
+      <section id="debugPanel" class="debug-panel" hidden aria-label="调试面板">
+        <div class="panel-heading">
+          <h2>调试面板</h2>
+          <button id="closeDebugBtn" type="button">关闭</button>
+        </div>
+        <div id="debugContent" class="debug-content"></div>
+        <div class="debug-actions">
+          <button id="debugRestartBtn" type="button">重新开始</button>
+          <button id="debugDrawBtn" type="button">强制摸 2 张</button>
+          <button id="debugAdvancePhaseBtn" type="button">跳到下一阶段</button>
+          <button id="debugNextPlayerBtn" type="button">跳到下一玩家</button>
+          <button id="debugAiStepBtn" type="button">让 AI 执行一步</button>
+          <button id="debugExportBtn" type="button">导出 JSON</button>
+          <button id="debugImportBtn" type="button">导入 JSON</button>
+        </div>
+        <textarea id="debugStateJson" spellcheck="false" placeholder="导出的 gameState JSON 会显示在这里，也可粘贴后导入。"></textarea>
+      </section>
+
       <section class="hand-zone" aria-label="你的手牌">
         <div class="hand-header">
-          <span>你的手牌 / 当前体力</span>
-          <strong id="handCount">0 / 6</strong>
+          <span id="handTitle">手牌区</span>
+          <strong id="handCount">未开始</strong>
         </div>
-        <div id="hand" class="hand"></div>
+        <div id="hand" class="hand empty-hand">点击开始游戏开始一局</div>
       </section>
+
+      <footer class="build-footer" aria-label="版本信息">
+        <span>Build: <strong id="buildVersion">unknown</strong></span>
+        <span>Build time: <strong id="buildTime">unknown</strong></span>
+        <span>Commit: <strong id="commitHash">unknown</strong></span>
+        <span>Mode: <strong id="runtimeMode">production</strong></span>
+        <span>Seed: <strong id="seedValue">-</strong></span>
+        <span>Debug: <strong id="debugValue">off</strong></span>
+        <span>Demo: <strong id="demoValue">off</strong></span>
+      </footer>
     </main>
 
     <dialog id="helpDialog">

@@ -1,751 +1,1110 @@
 (function bootstrapGame(global) {
   "use strict";
 
-  const PHASES = {
-    READY: "ready",
+  // constants
+  const GameStatus = {
+    IDLE: "idle",
+    PLAYING: "playing",
+    FINISHED: "finished",
+  };
+  const GAME_STATUS = GameStatus;
+
+  const Phase = {
     PREPARE: "prepare",
     DRAW: "draw",
     PLAY: "play",
     DISCARD: "discard",
     END: "end",
-    GAME_OVER: "game-over",
+  };
+  const PHASES = Phase;
+
+  const PhaseLabel = {
+    [Phase.PREPARE]: "准备阶段",
+    [Phase.DRAW]: "摸牌阶段",
+    [Phase.PLAY]: "出牌阶段",
+    [Phase.DISCARD]: "弃牌阶段",
+    [Phase.END]: "结束阶段",
   };
 
-  const PHASE_LABELS = {
-    [PHASES.READY]: "待开始",
-    [PHASES.PREPARE]: "准备阶段",
-    [PHASES.DRAW]: "摸牌阶段",
-    [PHASES.PLAY]: "出牌阶段",
-    [PHASES.DISCARD]: "弃牌阶段",
-    [PHASES.END]: "结束阶段",
-    [PHASES.GAME_OVER]: "终局",
-  };
-
-  const ROLES = {
+  const Role = {
     LORD: "主公",
     LOYALIST: "忠臣",
     REBEL: "反贼",
     TRAITOR: "内奸",
   };
 
-  const FACTIONS = {
-    SHU: "蜀",
-    WEI: "魏",
-    WU: "吴",
-    QUN: "群",
-  };
-
-  const CARD_TYPES = {
-    BASIC: "基本牌",
-    TRICK: "锦囊牌",
-  };
-
-  const CARD_NAMES = {
+  const CardKey = {
     SHA: "sha",
     SHAN: "shan",
     TAO: "tao",
-    DUEL: "duel",
+    HARVEST: "harvest",
     DISMANTLE: "dismantle",
     STEAL: "steal",
-    HARVEST: "harvest",
+    DUEL: "duel",
+  };
+
+  const BUILD_VERSION = "state-playable-v5";
+  const BUILD_TIME = "2026-06-05T00:00:00-04:00";
+  const COMMIT_HASH = "unknown";
+
+  const HEROES = [
+    { name: "关羽", faction: "蜀", maxHp: 5, glyph: "義" },
+    { name: "张飞", faction: "蜀", maxHp: 4, glyph: "勇" },
+    { name: "赵云", faction: "蜀", maxHp: 4, glyph: "龍" },
+    { name: "曹操", faction: "魏", maxHp: 4, glyph: "魏" },
+  ];
+
+  const ROLE_ORDER = [Role.LORD, Role.LOYALIST, Role.REBEL, Role.TRAITOR];
+  const POSITIONS = ["player", "top", "left", "right"];
+  const SUITS = ["♠", "♥", "♣", "♦"];
+  const RANKS = ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"];
+  const OBJECTIVES = {
+    [Role.LORD]: "消灭反贼和内奸，守住主公。",
+    [Role.LOYALIST]: "保护主公，消灭反贼和内奸。",
+    [Role.REBEL]: "击杀主公。",
+    [Role.TRAITOR]: "先清场，再单挑并击败主公。",
   };
 
   const CARD_LIBRARY = {
-    [CARD_NAMES.SHA]: {
-      name: "杀",
-      typeLabel: CARD_TYPES.BASIC,
-      desc: "对一名目标造成 1 点伤害",
-      glyph: "杀",
-      needsTarget: true,
-      countsAction: true,
-    },
-    [CARD_NAMES.SHAN]: {
-      name: "闪",
-      typeLabel: CARD_TYPES.BASIC,
-      desc: "响应【杀】，不能主动使用",
-      glyph: "闪",
-      passive: true,
-    },
-    [CARD_NAMES.TAO]: {
-      name: "桃",
-      typeLabel: CARD_TYPES.BASIC,
-      desc: "回复 1 点体力",
-      glyph: "桃",
-      needsTarget: false,
-    },
-    [CARD_NAMES.DUEL]: {
-      name: "决斗",
-      typeLabel: CARD_TYPES.TRICK,
-      desc: "双方依次出【杀】，失败者受伤",
-      glyph: "斗",
-      needsTarget: true,
-      countsAction: true,
-    },
-    [CARD_NAMES.DISMANTLE]: {
-      name: "过河拆桥",
-      typeLabel: CARD_TYPES.TRICK,
-      desc: "弃置目标一张随机手牌",
-      glyph: "拆",
-      needsTarget: true,
-      countsAction: true,
-    },
-    [CARD_NAMES.STEAL]: {
-      name: "顺手牵羊",
-      typeLabel: CARD_TYPES.TRICK,
-      desc: "获得目标一张随机手牌",
-      glyph: "牵",
-      needsTarget: true,
-      countsAction: true,
-    },
-    [CARD_NAMES.HARVEST]: {
-      name: "无中生有",
-      typeLabel: CARD_TYPES.TRICK,
-      desc: "摸 2 张牌",
-      glyph: "生",
-      needsTarget: false,
-      countsAction: false,
-    },
+    [CardKey.SHA]: { name: "杀", typeLabel: "基本牌", desc: "对一名目标造成 1 点伤害", glyph: "杀", needsTarget: true },
+    [CardKey.SHAN]: { name: "闪", typeLabel: "基本牌", desc: "响应【杀】，不能主动使用", glyph: "闪", passive: true },
+    [CardKey.TAO]: { name: "桃", typeLabel: "基本牌", desc: "回复 1 点体力", glyph: "桃" },
+    [CardKey.HARVEST]: { name: "无中生有", typeLabel: "锦囊牌", desc: "摸 2 张牌", glyph: "生" },
+    [CardKey.DISMANTLE]: { name: "过河拆桥", typeLabel: "锦囊牌", desc: "弃置目标一张随机手牌", glyph: "拆", needsTarget: true },
+    [CardKey.STEAL]: { name: "顺手牵羊", typeLabel: "锦囊牌", desc: "获得目标一张随机手牌", glyph: "牵", needsTarget: true },
+    [CardKey.DUEL]: { name: "决斗", typeLabel: "锦囊牌", desc: "双方自动消耗【杀】，无杀者受伤", glyph: "斗", needsTarget: true },
   };
 
-  const HERO_POOL = [
-    { name: "关羽", faction: FACTIONS.SHU, skill: "武圣", maxHp: 4, glyph: "義" },
-    { name: "张飞", faction: FACTIONS.SHU, skill: "咆哮", maxHp: 4, glyph: "勇" },
-    { name: "赵云", faction: FACTIONS.SHU, skill: "龙胆", maxHp: 4, glyph: "龍" },
-    { name: "曹操", faction: FACTIONS.WEI, skill: "奸雄", maxHp: 4, glyph: "魏" },
-    { name: "刘备", faction: FACTIONS.SHU, skill: "仁德", maxHp: 4, glyph: "仁" },
-    { name: "孙权", faction: FACTIONS.WU, skill: "制衡", maxHp: 4, glyph: "吴" },
-    { name: "貂蝉", faction: FACTIONS.QUN, skill: "离间", maxHp: 3, glyph: "舞" },
-    { name: "吕布", faction: FACTIONS.QUN, skill: "无双", maxHp: 4, glyph: "戟" },
-  ];
-
-  const OBJECTIVES = {
-    [ROLES.LORD]: "消灭反贼和内奸，守住主公。",
-    [ROLES.LOYALIST]: "保护主公，消灭反贼和内奸。",
-    [ROLES.REBEL]: "击杀主公。",
-    [ROLES.TRAITOR]: "先清场，再单挑并击败主公。",
-  };
-
-  const positions = ["player", "top", "left", "right"];
-  const suits = ["♠", "♥", "♣", "♦"];
-  const ranks = ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"];
-  const defaultRoles = [ROLES.LORD, ROLES.REBEL, ROLES.LOYALIST, ROLES.TRAITOR];
-  const maxAiSteps = 8;
-
-  const gameState = {
-    players: [],
-    deck: [],
-    discard: [],
-    current: 0,
-    round: 1,
-    phase: PHASES.READY,
-    selectedCardId: null,
-    selectedTargetId: null,
-    actionPoints: 1,
-    lastCard: "未出牌",
-    prompt: "点击开始游戏，进入一局简化四人身份局。",
-    logs: [],
-    gameOver: null,
-    busy: false,
-    tutorialSeen: false,
-  };
-
-  function createDeck() {
-    const recipe = [
-      [CARD_NAMES.SHA, 24],
-      [CARD_NAMES.SHAN, 16],
-      [CARD_NAMES.TAO, 10],
-      [CARD_NAMES.DUEL, 6],
-      [CARD_NAMES.DISMANTLE, 6],
-      [CARD_NAMES.STEAL, 6],
-      [CARD_NAMES.HARVEST, 6],
-    ];
-    const cards = [];
-    let id = 1;
-    recipe.forEach(([key, count]) => {
-      for (let i = 0; i < count; i += 1) {
-        cards.push({
-          id: `card-${id}`,
-          key,
-          suit: suits[(id - 1) % suits.length],
-          rank: ranks[(id - 1) % ranks.length],
-          ...CARD_LIBRARY[key],
-        });
-        id += 1;
-      }
-    });
-    return shuffle(cards);
+  // state
+  function createInitialState() {
+    return {
+      status: GameStatus.IDLE,
+      round: 0,
+      phase: null,
+      currentPlayerId: null,
+      players: [],
+      deck: [],
+      discardPile: [],
+      selectedCardId: null,
+      pendingTargetCardId: null,
+      lastCard: null,
+      actionPoints: 0,
+      winner: null,
+      logs: [],
+      error: null,
+      version: BUILD_VERSION,
+      seed: null,
+      debug: false,
+      debugPanelOpen: false,
+      demo: false,
+      rng: Math.random,
+      aiSteps: 0,
+    };
   }
 
-  function shuffle(items) {
+  let gameState = createInitialState();
+
+  function validateState(state) {
+    const errors = [];
+    if (state.status === GameStatus.IDLE) {
+      if (state.phase !== null) errors.push("idle 状态 phase 必须为 null");
+      if (state.currentPlayerId !== null) errors.push("idle 状态 currentPlayerId 必须为 null");
+      if (state.players.length !== 0) errors.push("idle 状态 players 必须为空");
+      if (state.deck.length !== 0) errors.push("idle 状态 deck 必须为空");
+      if (state.discardPile.length !== 0) errors.push("idle 状态 discardPile 必须为空");
+      if (state.actionPoints !== 0) errors.push("idle 状态 actionPoints 必须为 0");
+    } else if (state.status === GameStatus.PLAYING) {
+      const current = getCurrentPlayer(state);
+      if (state.players.length !== 4) errors.push("playing 状态 players.length 必须为 4");
+      if (!Object.values(Phase).includes(state.phase)) errors.push("playing 状态 phase 必须合法");
+      if (!state.currentPlayerId) errors.push("playing 状态 currentPlayerId 不能为空");
+      if (!current || !current.alive) errors.push("playing 状态当前玩家必须存在且存活");
+      if (!Array.isArray(state.deck)) errors.push("playing 状态 deck 必须是数组");
+      if (!Array.isArray(state.discardPile)) errors.push("playing 状态 discardPile 必须是数组");
+      state.players.forEach((player) => {
+        if (!Array.isArray(player.hand)) errors.push(`${player.name} hand 必须是数组`);
+        if (!Array.isArray(player.skills)) errors.push(`${player.name} skills 必须是数组`);
+        if (!player.equipment || typeof player.equipment !== "object") errors.push(`${player.name} equipment 必须是对象`);
+        if (player.hp > player.maxHp) errors.push(`${player.name} hp 不能大于 maxHp`);
+      });
+    } else if (state.status === GameStatus.FINISHED) {
+      if (!state.winner) errors.push("finished 状态 winner 不能为空");
+      if (state.players.length !== 4) errors.push("finished 状态 players.length 必须为 4");
+      if (state.players.some((player) => !player.revealedRole)) errors.push("finished 状态所有身份必须可见");
+    } else {
+      errors.push(`未知 status: ${state.status}`);
+    }
+    return { ok: errors.length === 0, errors };
+  }
+
+  function setState(nextState) {
+    const validation = validateState(nextState);
+    nextState.error = validation.ok ? null : validation.errors.join("；");
+    if (!validation.ok) console.error("[ThreeKingdomsGame] invalid state", validation.errors, nextState);
+    gameState = nextState;
+    return gameState;
+  }
+
+  // randomness
+  function hashSeed(seed) {
+    let hash = 2166136261;
+    for (const char of String(seed || "default")) {
+      hash ^= char.charCodeAt(0);
+      hash = Math.imul(hash, 16777619);
+    }
+    return hash >>> 0;
+  }
+
+  function seededRandom(seed) {
+    let value = hashSeed(seed);
+    return function random() {
+      value += 0x6d2b79f5;
+      let mixed = value;
+      mixed = Math.imul(mixed ^ (mixed >>> 15), mixed | 1);
+      mixed ^= mixed + Math.imul(mixed ^ (mixed >>> 7), mixed | 61);
+      return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function shuffleDeck(items, rng = Math.random) {
     const copy = [...items];
     for (let i = copy.length - 1; i > 0; i -= 1) {
-      const j = Math.floor(Math.random() * (i + 1));
+      const j = Math.floor(rng() * (i + 1));
       [copy[i], copy[j]] = [copy[j], copy[i]];
     }
     return copy;
   }
 
+  function runtimeOptions() {
+    if (typeof window === "undefined") return { debug: false, demo: false, seed: null };
+    const params = new URLSearchParams(window.location.search);
+    return {
+      debug: params.get("debug") === "1",
+      demo: params.get("demo") === "1",
+      seed: params.get("seed") || null,
+    };
+  }
+
+  // cards and setup
+  function makeCard(key, index) {
+    return {
+      id: `card-${index}`,
+      key,
+      suit: SUITS[(index - 1) % SUITS.length],
+      rank: RANKS[(index - 1) % RANKS.length],
+      ...CARD_LIBRARY[key],
+    };
+  }
+
+  function createDeck(rng = Math.random) {
+    const recipe = [
+      [CardKey.SHA, 14],
+      [CardKey.SHAN, 10],
+      [CardKey.TAO, 8],
+      [CardKey.HARVEST, 5],
+      [CardKey.DISMANTLE, 5],
+      [CardKey.STEAL, 4],
+      [CardKey.DUEL, 4],
+    ];
+    let id = 1;
+    const deck = [];
+    recipe.forEach(([key, count]) => {
+      for (let i = 0; i < count; i += 1) {
+        deck.push(makeCard(key, id));
+        id += 1;
+      }
+    });
+    return shuffleDeck(deck, rng);
+  }
+
   function createPlayers() {
-    const heroOrder = [HERO_POOL[0], ...shuffle(HERO_POOL.slice(1)).slice(0, 3)];
-    return heroOrder.map((hero, index) => ({
-      id: `p${index}`,
-      seat: index,
-      isHuman: index === 0,
+    return HEROES.map((hero, index) => ({
+      id: `player-${index}`,
       name: hero.name,
       faction: hero.faction,
-      skill: hero.skill,
-      glyph: hero.glyph,
-      role: defaultRoles[index],
-      maxHp: index === 0 ? hero.maxHp + 1 : hero.maxHp,
-      hp: index === 0 ? hero.maxHp + 1 : hero.maxHp,
+      role: ROLE_ORDER[index],
+      hp: hero.maxHp,
+      maxHp: hero.maxHp,
       hand: [],
       alive: true,
-      revealed: index === 0 || defaultRoles[index] === ROLES.LORD,
-      position: positions[index],
+      isHuman: index === 0,
+      revealedRole: index === 0 || ROLE_ORDER[index] === Role.LORD,
+      skills: [],
+      equipment: {},
+      glyph: hero.glyph,
+      position: POSITIONS[index],
       attackedLord: false,
-      killedBy: null,
     }));
   }
 
-  function resetSelections() {
-    gameState.selectedCardId = null;
-    gameState.selectedTargetId = null;
+  function applyDemoHand(state) {
+    const human = getHuman(state);
+    const demoKeys = [CardKey.SHA, CardKey.TAO, CardKey.HARVEST, CardKey.DISMANTLE, CardKey.STEAL];
+    const demoCards = demoKeys.map((key, index) => ({ ...makeCard(key, 900 + index), id: `demo-${key}` }));
+    human.hand = demoCards;
   }
 
-  function activePlayer() {
-    return gameState.players[gameState.current];
+  function startGame(options = {}) {
+    const runtime = runtimeOptions();
+    const seed = options.seed ?? runtime.seed ?? String(Date.now() % 100000000);
+    const rng = seed ? seededRandom(seed) : Math.random;
+    const newState = createInitialState();
+    newState.status = GameStatus.PLAYING;
+    newState.round = 1;
+    newState.phase = Phase.PREPARE;
+    newState.actionPoints = 1;
+    newState.players = createPlayers();
+    newState.deck = createDeck(rng);
+    newState.currentPlayerId = newState.players.find((player) => player.role === Role.LORD).id;
+    newState.seed = seed;
+    newState.rng = rng;
+    newState.debug = Boolean(options.debug ?? runtime.debug);
+    newState.demo = Boolean(options.demo ?? runtime.demo);
+    newState.players.forEach((player) => drawCardsInState(newState, player.id, 4));
+    if (newState.demo) applyDemoHand(newState);
+    logEvent(newState, "系统", "开局", null, "游戏开始，每名玩家获得 4 张手牌。");
+    setState(newState);
+    console.info("[ThreeKingdomsGame] startup", {
+      version: BUILD_VERSION,
+      status: gameState.status,
+      players: gameState.players.length,
+      deck: gameState.deck.length,
+      phase: gameState.phase,
+      currentPlayerId: gameState.currentPlayerId,
+      seed: gameState.seed,
+    });
+    renderApp(gameState);
+    if (!getCurrentPlayer().isHuman) scheduleAiTurn();
+    return result(true, "游戏开始。", [], { status: gameState.status, deck: gameState.deck.length });
   }
 
-  function getHuman() {
-    return gameState.players[0];
+  // queries
+  function getCurrentPlayer(state = gameState) {
+    return state.players.find((player) => player.id === state.currentPlayerId) || null;
   }
 
-  function getLord() {
-    return gameState.players.find((player) => player.role === ROLES.LORD);
+  function getHuman(state = gameState) {
+    return state.players.find((player) => player.isHuman) || null;
   }
 
-  function findPlayer(playerId) {
-    return gameState.players.find((player) => player.id === playerId);
+  function getPlayer(playerId, state = gameState) {
+    return state.players.find((player) => player.id === playerId) || null;
   }
 
-  function findCard(player, cardId) {
-    if (!player || !cardId) return null;
-    return player.hand.find((card) => card.id === cardId) || null;
+  function getCard(player, cardId) {
+    return player?.hand.find((card) => card.id === cardId) || null;
   }
 
-  const rules = {
-    startGame() {
-      gameState.players = createPlayers();
-      gameState.deck = createDeck();
-      gameState.discard = [];
-      gameState.current = 0;
-      gameState.round = 1;
-      gameState.phase = PHASES.READY;
-      gameState.actionPoints = 1;
-      gameState.lastCard = "未出牌";
-      gameState.logs = [];
-      gameState.gameOver = null;
-      gameState.busy = false;
-      gameState.prompt = `你的身份是【${getHuman()?.role || ROLES.LORD}】：${OBJECTIVES[ROLES.LORD]}`;
-      resetSelections();
-      gameState.players.forEach((player) => rules.drawCards(player, 4));
-      rules.addLog({
-        actor: "系统",
-        card: "开局",
-        result: `四人身份局开始。你的身份是【${getHuman().role}】，目标：${OBJECTIVES[getHuman().role]}`,
-      });
-      rules.beginTurn(0);
-    },
+  function getLord(state = gameState) {
+    return state.players.find((player) => player.role === Role.LORD) || null;
+  }
 
-    beginTurn(index) {
-      if (gameState.gameOver) return;
-      const player = gameState.players[index];
-      if (!player || !player.alive) {
-        rules.advanceToNextPlayer();
+  function livingPlayers(state = gameState) {
+    return state.players.filter((player) => player.alive);
+  }
+
+  function isState(value) {
+    return Boolean(value && Array.isArray(value.players) && Array.isArray(value.deck) && "status" in value);
+  }
+
+  // rules
+  function result(ok, message, events = [], statePatch = {}) {
+    return { ok, message, events, statePatch };
+  }
+
+  function logEvent(state, actor, action, target, outcome, cardName = null) {
+    const phase = PhaseLabel[state.phase] || "流程";
+    const actorPlayer = state.players.find((player) => player.id === actor || player.name === actor);
+    const targetPlayer = state.players.find((player) => player.id === target || player.name === target);
+    const event = {
+      id: `log-${Date.now()}-${state.logs.length}-${Math.floor((state.rng || Math.random)() * 100000)}`,
+      round: state.round,
+      phase: state.phase,
+      actorId: actorPlayer?.id || null,
+      actorName: actorPlayer?.name || actor,
+      action,
+      targetId: targetPlayer?.id || null,
+      targetName: targetPlayer?.name || target || null,
+      cardName,
+      result: outcome,
+      timestamp: new Date().toISOString(),
+    };
+    event.text = formatLog(event);
+    state.logs.unshift(event);
+    state.logs = state.logs.slice(0, 100);
+    return event;
+  }
+
+  function drawCardsInState(state, playerId, count) {
+    const player = getPlayer(playerId, state);
+    if (!player || !player.alive) return result(false, "摸牌失败：玩家不存在或已死亡。");
+    const drawn = [];
+    for (let i = 0; i < count; i += 1) {
+      if (!state.deck.length && state.discardPile.length) {
+        state.deck = shuffleDeck(state.discardPile, state.rng);
+        state.discardPile = [];
+        logEvent(state, "系统", "洗牌", null, "弃牌堆洗回牌堆。");
+      }
+      if (!state.deck.length) {
+        const event = logEvent(state, "系统", "摸牌失败", null, "牌堆和弃牌堆都为空。");
+        return result(false, "牌堆和弃牌堆都为空。", [event], { drawn: drawn.length });
+      }
+      const card = state.deck.pop();
+      player.hand.push(card);
+      drawn.push(card);
+    }
+    return result(true, `${player.name} 摸了 ${drawn.length} 张牌。`, [], { drawn: drawn.length });
+  }
+
+  function drawCards(stateOrPlayerId, playerIdOrCount, maybeCount) {
+    const state = isState(stateOrPlayerId) ? stateOrPlayerId : gameState;
+    const playerId = isState(stateOrPlayerId) ? playerIdOrCount : stateOrPlayerId;
+    const count = isState(stateOrPlayerId) ? maybeCount : playerIdOrCount;
+    const before = state.logs.length;
+    const drawResult = drawCardsInState(state, playerId, count);
+    const player = getPlayer(playerId, state);
+    if (drawResult.ok) logEvent(state, player.name, "摸牌", null, `摸了 ${drawResult.statePatch.drawn} 张牌。`);
+    if (state === gameState) renderApp(gameState);
+    return { ...drawResult, events: state.logs.slice(0, state.logs.length - before) };
+  }
+
+  function advancePhase(state = gameState) {
+    if (state.status !== GameStatus.PLAYING) return result(false, "游戏未开始。");
+    const current = getCurrentPlayer(state);
+    if (!current) return result(false, "当前玩家不存在。");
+    if (state.phase === Phase.PREPARE) {
+      state.phase = Phase.DRAW;
+      state.actionPoints = 0;
+      drawCardsInState(state, current.id, 2);
+      logEvent(state, current.name, "进入摸牌阶段", null, "摸了 2 张牌。");
+    } else if (state.phase === Phase.DRAW) {
+      state.phase = Phase.PLAY;
+      state.actionPoints = 1;
+    } else if (state.phase === Phase.PLAY) {
+      state.phase = Phase.DISCARD;
+      state.actionPoints = 0;
+    } else if (state.phase === Phase.DISCARD) {
+      discardDownToHp(state, current.id);
+      state.phase = Phase.END;
+      state.actionPoints = 0;
+    } else if (state.phase === Phase.END) {
+      moveToNextPlayer(state);
+    }
+    checkVictory(state);
+    if (state === gameState) {
+      renderApp(gameState);
+      if (gameState.status === GameStatus.PLAYING && !getCurrentPlayer(gameState).isHuman) scheduleAiTurn();
+    }
+    return result(true, `阶段推进至 ${PhaseLabel[state.phase] || state.phase}。`, [], { phase: state.phase });
+  }
+
+  function moveToNextPlayer(state = gameState) {
+    const alive = livingPlayers(state);
+    if (!alive.length) return;
+    const currentIndex = state.players.findIndex((player) => player.id === state.currentPlayerId);
+    let nextIndex = currentIndex;
+    for (let i = 0; i < state.players.length; i += 1) {
+      nextIndex = (nextIndex + 1) % state.players.length;
+      if (nextIndex === 0) state.round += 1;
+      if (state.players[nextIndex].alive) {
+        state.currentPlayerId = state.players[nextIndex].id;
+        state.phase = Phase.PREPARE;
+        state.actionPoints = 1;
+        state.selectedCardId = null;
+        state.pendingTargetCardId = null;
+        logEvent(state, state.players[nextIndex].name, "回合开始", null, "进入准备阶段。");
         return;
       }
-      gameState.current = index;
-      gameState.actionPoints = 1;
-      gameState.phase = PHASES.PREPARE;
-      gameState.busy = !player.isHuman;
-      resetSelections();
-      rules.addLog({
-        actor: player.name,
-        result: "进入准备阶段。",
-      });
-      rules.enterDrawPhase();
-    },
+    }
+  }
 
-    enterDrawPhase() {
-      const player = activePlayer();
-      if (!player || !player.alive || gameState.gameOver) return;
-      gameState.phase = PHASES.DRAW;
-      rules.drawCards(player, 2);
-      rules.addLog({
-        actor: player.name,
-        result: "摸 2 张牌。",
-      });
-      gameState.phase = PHASES.PLAY;
-      gameState.prompt = player.isHuman ? "出牌阶段：选择一张可用手牌。" : `${player.name} 正在行动。`;
-      render.update();
-      if (!player.isHuman) {
-        global.setTimeout(() => ai.takeTurn(player), 450);
-      }
-    },
+  function canUseCard(player, card, state = gameState) {
+    if (state.status !== GameStatus.PLAYING) return { ok: false, reason: "游戏未开始" };
+    if (!player || player.id !== state.currentPlayerId) return { ok: false, reason: "不是当前角色" };
+    if (!card) return { ok: false, reason: "手牌不存在" };
+    if (state.phase !== Phase.PLAY) return { ok: false, reason: "当前不是你的出牌阶段" };
+    if (card.passive) return { ok: false, reason: "闪不能主动使用" };
+    if (card.needsTarget && !getLegalTargets(state, player.id, card.id).length) return { ok: false, reason: "没有合法目标" };
+    if (card.needsTarget && !state.pendingTargetCardId) return { ok: true, reason: "这张牌需要目标" };
+    if (card.key === CardKey.TAO && player.hp >= player.maxHp) return { ok: false, reason: "桃只能在受伤时使用" };
+    return { ok: true, reason: "可使用" };
+  }
 
-    drawCards(player, count) {
-      if (!player || !player.alive) return [];
-      const drawn = [];
-      for (let i = 0; i < count; i += 1) {
-        if (!gameState.deck.length) {
-          rules.reshuffleDiscard();
-        }
-        const card = gameState.deck.pop();
-        if (!card) break;
-        player.hand.push(card);
-        drawn.push(card);
-      }
-      return drawn;
-    },
-
-    reshuffleDiscard() {
-      if (!gameState.discard.length) return;
-      gameState.deck = shuffle(gameState.discard);
-      gameState.discard = [];
-      rules.addLog({
-        actor: "系统",
-        card: "洗牌",
-        result: "牌堆耗尽，弃牌堆已洗回牌堆。",
-      });
-    },
-
-    canUseCard(player, card) {
-      if (!player || !card) return { ok: false, reason: "手牌不存在" };
-      if (gameState.gameOver) return { ok: false, reason: "游戏已经结束" };
-      if (!player.alive) return { ok: false, reason: "角色已死亡" };
-      if (activePlayer()?.id !== player.id) return { ok: false, reason: "还没轮到该角色" };
-      if (gameState.phase !== PHASES.PLAY) return { ok: false, reason: "当前不是出牌阶段" };
-      if (card.passive) return { ok: false, reason: "闪不能主动使用" };
-      if (card.countsAction && gameState.actionPoints <= 0) return { ok: false, reason: `${card.name}本回合行动值不足` };
-      if (card.key === CARD_NAMES.TAO && player.hp >= player.maxHp) return { ok: false, reason: "桃只能在未满血时使用" };
-      if (card.needsTarget && !rules.legalTargets(player, card).length) return { ok: false, reason: "没有合法目标" };
-      return { ok: true, reason: "" };
-    },
-
-    legalTargets(player, card) {
-      if (!player || !card || !card.needsTarget) return [];
-      return gameState.players.filter((target) => target.alive && target.id !== player.id);
-    },
-
-    useCard(player, card, target) {
-      const permission = rules.canUseCard(player, card);
-      if (!permission.ok) {
-        gameState.prompt = permission.reason;
-        return false;
-      }
-      if (card.needsTarget && (!target || !target.alive || target.id === player.id)) {
-        gameState.prompt = "请选择一名目标。";
-        return false;
-      }
-      removeCard(player, card);
-      gameState.lastCard = `【${card.name}】`;
-      rules.resolveCard(player, card, target || null);
-      gameState.discard.push(card);
-      if (card.countsAction) gameState.actionPoints = Math.max(0, gameState.actionPoints - 1);
-      resetSelections();
-      rules.checkVictory();
-      if (!gameState.gameOver) {
-        gameState.prompt = player.isHuman ? "可以继续使用非行动牌，或结束出牌阶段。" : `${player.name} 行动完成。`;
-      }
-      render.update();
+  function getLegalTargets(state, playerId, cardId) {
+    const player = getPlayer(playerId, state);
+    const card = getCard(player, cardId);
+    if (!player || !card || !card.needsTarget) return [];
+    return state.players.filter((target) => {
+      if (!target.alive || target.id === player.id) return false;
+      if ([CardKey.DISMANTLE, CardKey.STEAL].includes(card.key) && !target.hand.length) return false;
       return true;
-    },
+    });
+  }
 
-    resolveCard(player, card, target) {
-      if (target?.role === ROLES.LORD && player.role !== ROLES.LORD) {
-        player.attackedLord = true;
-      }
-      if (card.key === CARD_NAMES.TAO) {
-        const before = player.hp;
-        player.hp = Math.min(player.maxHp, player.hp + 1);
-        rules.addLog({
-          actor: player.name,
-          card: card.name,
-          result: `体力从 ${before}/${player.maxHp} 恢复至 ${player.hp}/${player.maxHp}。`,
-        });
-        return;
-      }
-      if (card.key === CARD_NAMES.HARVEST) {
-        const drawn = rules.drawCards(player, 2);
-        rules.addLog({
-          actor: player.name,
-          card: card.name,
-          result: `摸了 ${drawn.length} 张牌。`,
-        });
-        return;
-      }
-      if (!target || !target.alive) {
-        rules.addLog({
-          actor: player.name,
-          card: card.name,
-          result: "目标无效，卡牌没有产生效果。",
-        });
-        return;
-      }
-      if (card.key === CARD_NAMES.SHA) {
-        const dodge = firstCardOf(target, CARD_NAMES.SHAN);
-        if (dodge) {
-          removeCard(target, dodge);
-          gameState.discard.push(dodge);
-          rules.addLog({
-            actor: player.name,
-            card: card.name,
-            target: target.name,
-            result: `${target.name} 打出【闪】，伤害被抵消。`,
-          });
-        } else {
-          rules.addLog({
-            actor: player.name,
-            card: card.name,
-            target: target.name,
-            result: `${target.name} 未打出【闪】。`,
-          });
-          rules.damage(target, 1, player, card.name);
-        }
-      }
-      if (card.key === CARD_NAMES.DUEL) {
-        rules.resolveDuel(player, target, card);
-      }
-      if (card.key === CARD_NAMES.DISMANTLE) {
-        const discarded = takeRandomCard(target);
-        if (discarded) gameState.discard.push(discarded);
-        rules.addLog({
-          actor: player.name,
-          card: card.name,
-          target: target.name,
-          result: discarded ? `弃置了 ${target.name} 一张手牌。` : `${target.name} 没有手牌可弃置。`,
-        });
-      }
-      if (card.key === CARD_NAMES.STEAL) {
-        const stolen = takeRandomCard(target);
-        if (stolen) player.hand.push(stolen);
-        rules.addLog({
-          actor: player.name,
-          card: card.name,
-          target: target.name,
-          result: stolen ? `获得了 ${target.name} 一张手牌。` : `${target.name} 没有手牌可获得。`,
-        });
-      }
-    },
+  function getPlayableCards(state, playerId) {
+    const player = getPlayer(playerId, state);
+    if (!player) return [];
+    return player.hand
+      .map((card) => ({ card, ...canUseCard(player, card, state) }))
+      .filter((item) => item.ok);
+  }
 
-    resolveDuel(player, target, card) {
-      let challenger = target;
-      let defender = player;
-      let exchanges = 0;
-      while (exchanges < 12) {
-        const response = firstCardOf(challenger, CARD_NAMES.SHA);
-        if (!response) {
-          rules.addLog({
-            actor: player.name,
-            card: card.name,
-            target: target.name,
-            result: `${challenger.name} 未能打出【杀】，决斗失败。`,
-          });
-          rules.damage(challenger, 1, defender, card.name);
-          return;
-        }
-        removeCard(challenger, response);
-        gameState.discard.push(response);
-        [challenger, defender] = [defender, challenger];
-        exchanges += 1;
-      }
-      rules.addLog({
-        actor: player.name,
-        card: card.name,
-        target: target.name,
-        result: "双方久战不下，决斗平息。",
-      });
-    },
+  function useCard(stateOrPlayerId, playerIdOrCardId, cardIdOrTargetId = null, maybeTargetId = null) {
+    const state = isState(stateOrPlayerId) ? stateOrPlayerId : gameState;
+    const playerId = isState(stateOrPlayerId) ? playerIdOrCardId : stateOrPlayerId;
+    const cardId = isState(stateOrPlayerId) ? cardIdOrTargetId : playerIdOrCardId;
+    const targetId = isState(stateOrPlayerId) ? maybeTargetId : cardIdOrTargetId;
+    const player = getPlayer(playerId, state);
+    const card = getCard(player, cardId);
+    const permission = canUseCard(player, card, state);
+    if (!permission.ok) return result(false, permission.reason);
+    if (card.needsTarget && !targetId) {
+      state.pendingTargetCardId = card.id;
+      if (state === gameState) renderApp(gameState);
+      return result(false, "请选择一名目标。", [], { pendingTargetCardId: card.id });
+    }
+    const target = targetId ? getPlayer(targetId, state) : null;
+    if (card.needsTarget && !getLegalTargets(state, player.id, card.id).some((item) => item.id === target?.id)) return result(false, "目标不合法。");
+    removeCard(player, card);
+    state.lastCard = card;
+    let actionResult = result(true, `使用【${card.name}】。`);
+    if (card.key === CardKey.SHA) actionResult = resolveSha(state, player, target, card);
+    if (card.key === CardKey.TAO) actionResult = heal(state, player.id, 1, card);
+    if (card.key === CardKey.HARVEST) actionResult = drawCards(state, player.id, 2);
+    if (card.key === CardKey.DISMANTLE) actionResult = dismantle(state, player, target, card);
+    if (card.key === CardKey.STEAL) actionResult = steal(state, player, target, card);
+    if (card.key === CardKey.DUEL) actionResult = duel(state, player, target, card);
+    state.discardPile.push(card);
+    state.selectedCardId = null;
+    state.pendingTargetCardId = null;
+    if (state.phase === Phase.PLAY && state.actionPoints > 0) state.actionPoints -= 1;
+    checkVictory(state);
+    if (state === gameState) renderApp(gameState);
+    return actionResult;
+  }
 
-    damage(target, amount, source, cardName) {
-      if (!target || !target.alive) return;
-      target.hp -= amount;
-      rules.addLog({
-        actor: source.name,
-        card: cardName,
-        target: target.name,
-        result: `${target.name} 受到 ${amount} 点伤害，体力为 ${Math.max(target.hp, 0)}/${target.maxHp}。`,
-      });
-      if (target.hp <= 0) {
-        rules.trySaveDying(target, source);
-      }
-      rules.checkVictory();
-    },
+  function resolveSha(state, source, target, card) {
+    const shan = target.hand.find((item) => item.key === CardKey.SHAN);
+    if (shan) {
+      removeCard(target, shan);
+      state.discardPile.push(shan);
+      const event = logEvent(state, source.name, `使用【${card.name}】`, target.name, `${target.name} 打出【闪】，伤害被抵消。`, card.name);
+      return result(true, "伤害被闪抵消。", [event]);
+    }
+    const damageResult = damage(state, source.id, target.id, 1, card);
+    logEvent(state, source.name, `使用【${card.name}】`, target.name, `${target.name} 受到 1 点伤害。`, card.name);
+    return damageResult;
+  }
 
-    trySaveDying(target, source) {
-      const peach = firstCardOf(target, CARD_NAMES.TAO);
-      if (peach) {
-        removeCard(target, peach);
-        gameState.discard.push(peach);
-        target.hp = 1;
-        rules.addLog({
-          actor: target.name,
-          card: "桃",
-          result: `濒死自救成功，体力恢复至 1/${target.maxHp}。`,
-        });
-        return true;
-      }
-      rules.killPlayer(target, source);
-      return false;
-    },
+  function heal(stateOrPlayerId, playerIdOrAmount, amountOrCard, maybeCard = null) {
+    const state = isState(stateOrPlayerId) ? stateOrPlayerId : gameState;
+    const playerId = isState(stateOrPlayerId) ? playerIdOrAmount : stateOrPlayerId;
+    const amount = isState(stateOrPlayerId) ? amountOrCard : playerIdOrAmount;
+    const card = isState(stateOrPlayerId) ? maybeCard : amountOrCard || null;
+    const player = getPlayer(playerId, state);
+    if (!player || !player.alive) return result(false, "回复失败。");
+    const before = player.hp;
+    player.hp = Math.min(player.maxHp, player.hp + amount);
+    const event = logEvent(state, player.name, card ? `使用【${card.name}】` : "回复", null, `体力恢复至 ${player.hp}/${player.maxHp}。`, card?.name || null);
+    return result(true, `${player.name} 回复 ${player.hp - before} 点体力。`, [event], { hp: player.hp });
+  }
 
-    killPlayer(target, source) {
-      target.hp = 0;
-      target.alive = false;
-      target.revealed = true;
-      target.killedBy = source?.id || null;
-      gameState.discard.push(...target.hand);
-      target.hand = [];
-      rules.addLog({
-        actor: source?.name || "战场",
-        target: target.name,
-        result: `${target.name} 阵亡，身份公开为【${target.role}】。`,
-      });
-      if (source?.alive) {
-        rules.drawCards(source, 1);
-        rules.addLog({
-          actor: source.name,
-          result: "击败角色后摸 1 张牌。",
-        });
-      }
-    },
+  function dismantle(state, source, target, card) {
+    if (!target.hand.length) {
+      const event = logEvent(state, source.name, `使用【${card.name}】`, target.name, "目标没有手牌可弃。", card.name);
+      return result(false, "目标没有手牌。", [event]);
+    }
+    const index = Math.floor(state.rng() * target.hand.length);
+    const discarded = target.hand.splice(index, 1)[0];
+    state.discardPile.push(discarded);
+    const event = logEvent(state, source.name, `使用【${card.name}】`, target.name, `弃置 ${target.name} 一张手牌。`, card.name);
+    return result(true, "弃置目标一张手牌。", [event]);
+  }
 
-    enterDiscardPhase() {
-      const player = activePlayer();
-      if (!player || gameState.gameOver) return;
-      gameState.phase = PHASES.DISCARD;
-      resetSelections();
-      const overflow = Math.max(0, player.hand.length - player.hp);
-      if (overflow > 0) {
-        gameState.prompt = `${player.name} 需要弃置 ${overflow} 张手牌。`;
-      } else {
-        rules.addLog({
-          actor: player.name,
-          result: "无需弃牌。",
-        });
-        rules.endTurn();
-        return;
-      }
-      render.update();
-    },
+  function steal(state, source, target, card) {
+    if (!target.hand.length) {
+      const event = logEvent(state, source.name, `使用【${card.name}】`, target.name, "目标没有手牌可获得。", card.name);
+      return result(false, "目标没有手牌。", [event]);
+    }
+    const index = Math.floor(state.rng() * target.hand.length);
+    const stolen = target.hand.splice(index, 1)[0];
+    source.hand.push(stolen);
+    const event = logEvent(state, source.name, `使用【${card.name}】`, target.name, `获得 ${target.name} 一张手牌。`, card.name);
+    return result(true, "获得目标一张手牌。", [event]);
+  }
 
-    discardFromHand(player, card) {
-      if (!player || !card || activePlayer()?.id !== player.id || gameState.phase !== PHASES.DISCARD) return false;
-      removeCard(player, card);
-      gameState.discard.push(card);
-      rules.addLog({
-        actor: player.name,
-        card: "弃牌",
-        result: `弃置【${card.name}】。`,
-      });
-      if (player.hand.length <= player.hp) {
-        rules.endTurn();
-      } else {
-        gameState.prompt = `${player.name} 还需要弃置 ${player.hand.length - player.hp} 张手牌。`;
-        render.update();
+  function duel(state, source, target, card) {
+    let attacker = target;
+    let defender = source;
+    for (let i = 0; i < 12; i += 1) {
+      const sha = attacker.hand.find((item) => item.key === CardKey.SHA);
+      if (!sha) {
+        logEvent(state, source.name, `使用【${card.name}】`, target.name, `${attacker.name} 决斗失败。`, card.name);
+        return damage(state, defender.id, attacker.id, 1, card);
       }
+      removeCard(attacker, sha);
+      state.discardPile.push(sha);
+      logEvent(state, attacker.name, "决斗响应【杀】", defender.name, `${attacker.name} 打出一张【杀】。`, "杀");
+      [attacker, defender] = [defender, attacker];
+    }
+    const event = logEvent(state, source.name, `使用【${card.name}】`, target.name, "双方久战不下，决斗结束。", card.name);
+    return result(true, "决斗平息。", [event]);
+  }
+
+  function damage(stateOrSourceId, sourceIdOrTargetId, targetIdOrAmount, amountOrCard, maybeCard = null) {
+    const state = isState(stateOrSourceId) ? stateOrSourceId : gameState;
+    const sourceId = isState(stateOrSourceId) ? sourceIdOrTargetId : stateOrSourceId;
+    const targetId = isState(stateOrSourceId) ? targetIdOrAmount : sourceIdOrTargetId;
+    const amount = isState(stateOrSourceId) ? amountOrCard : targetIdOrAmount;
+    const card = isState(stateOrSourceId) ? maybeCard : amountOrCard || null;
+    const source = getPlayer(sourceId, state);
+    const target = getPlayer(targetId, state);
+    if (!target || !target.alive) return result(false, "伤害目标不存在。");
+    target.hp -= amount;
+    const event = logEvent(state, source?.name || "战场", card ? `造成【${card.name}】伤害` : "造成伤害", target.name, `${target.name} 体力为 ${Math.max(target.hp, 0)}/${target.maxHp}。`, card?.name || null);
+    if (target.hp <= 0) handleDying(state, target, source);
+    checkVictory(state);
+    return result(true, "造成伤害。", [event], { hp: target.hp });
+  }
+
+  function handleDying(state, target, source) {
+    const peach = target.hand.find((card) => card.key === CardKey.TAO);
+    if (peach) {
+      removeCard(target, peach);
+      state.discardPile.push(peach);
+      target.hp = 1;
+      logEvent(state, target.name, "自动使用【桃】", null, "濒死自救成功。", "桃");
+      return;
+    }
+    killPlayer(state, target.id, source?.id || null);
+  }
+
+  function discardRandomCard(state, playerId) {
+    const player = getPlayer(playerId, state);
+    if (!player || !player.hand.length) return result(false, "没有可弃置的手牌。");
+    const index = Math.floor(state.rng() * player.hand.length);
+    const [card] = player.hand.splice(index, 1);
+    state.discardPile.push(card);
+    return result(true, "弃置一张随机手牌。", [], { cardId: card.id });
+  }
+
+  function discardDownToHp(stateOrPlayerId, maybePlayerId) {
+    const state = isState(stateOrPlayerId) ? stateOrPlayerId : gameState;
+    const playerId = isState(stateOrPlayerId) ? maybePlayerId : stateOrPlayerId;
+    const player = getPlayer(playerId, state);
+    if (!player) return result(false, "玩家不存在。");
+    let count = 0;
+    while (player.hand.length > Math.max(player.hp, 0)) {
+      discardRandomCard(state, player.id);
+      count += 1;
+    }
+    if (count) logEvent(state, player.name, "弃牌", null, `弃置 ${count} 张牌至体力上限。`);
+    return result(true, `弃置 ${count} 张牌。`, [], { discarded: count });
+  }
+
+  function killPlayer(state, playerId, sourceId = null) {
+    const player = getPlayer(playerId, state);
+    if (!player || !player.alive) return result(false, "玩家不存在或已经死亡。");
+    player.hp = 0;
+    player.alive = false;
+    player.revealedRole = true;
+    player.killedBy = sourceId;
+    state.discardPile.push(...player.hand);
+    player.hand = [];
+    const source = getPlayer(sourceId, state);
+    const event = logEvent(state, source?.name || "战场", "击败", player.name, `${player.name} 死亡，身份公开为【${player.role}】。`);
+    return result(true, "玩家死亡。", [event]);
+  }
+
+  function checkVictory(state = gameState) {
+    if (state.status !== GameStatus.PLAYING) return false;
+    const lord = getLord(state);
+    const traitor = state.players.find((player) => player.role === Role.TRAITOR);
+    const rebelsAlive = state.players.some((player) => player.role === Role.REBEL && player.alive);
+    const traitorAlive = traitor?.alive;
+    const alive = livingPlayers(state);
+    if (traitorAlive && alive.length === 1 && alive[0].id === traitor.id) {
+      finishGame(state, "内奸");
       return true;
-    },
+    }
+    if (!lord?.alive) {
+      finishGame(state, lord?.killedBy === traitor?.id ? "内奸" : "反贼");
+      return true;
+    }
+    if (lord.alive && !rebelsAlive && !traitorAlive) {
+      finishGame(state, "主公与忠臣");
+      return true;
+    }
+    return false;
+  }
 
-    endTurn() {
-      if (gameState.gameOver) return;
-      const player = activePlayer();
-      gameState.phase = PHASES.END;
-      rules.addLog({
-        actor: player.name,
-        result: "结束回合。",
-      });
-      rules.advanceToNextPlayer();
-    },
-
-    advanceToNextPlayer() {
-      if (rules.checkVictory()) return;
-      resetSelections();
-      let next = gameState.current;
-      for (let i = 0; i < gameState.players.length; i += 1) {
-        next = (next + 1) % gameState.players.length;
-        if (next === 0) gameState.round += 1;
-        if (gameState.players[next].alive) {
-          rules.beginTurn(next);
-          return;
-        }
-      }
-    },
-
-    checkVictory() {
-      const lord = getLord();
-      const alive = gameState.players.filter((player) => player.alive);
-      const traitor = gameState.players.find((player) => player.role === ROLES.TRAITOR);
-      const rebelsAlive = alive.some((player) => player.role === ROLES.REBEL);
-      const traitorAlive = traitor?.alive;
-      const nonLordNonTraitorAlive = alive.some((player) => player.role !== ROLES.LORD && player.role !== ROLES.TRAITOR);
-      if (gameState.gameOver) return true;
-      if (!lord?.alive) {
-        const traitorSolo = alive.length === 1 && alive[0].role === ROLES.TRAITOR && traitor?.killedBy !== null;
-        const winner = traitorSolo ? ROLES.TRAITOR : ROLES.REBEL;
-        gameState.gameOver = {
-          winner,
-          title: traitorSolo ? "内奸胜利" : "反贼胜利",
-          summary: traitorSolo ? "内奸清场后击败主公，成为唯一存活者。" : "主公阵亡，反贼阵营获胜。",
-        };
-      } else if (!rebelsAlive && !traitorAlive) {
-        gameState.gameOver = {
-          winner: "主忠",
-          title: "主公与忠臣胜利",
-          summary: "反贼与内奸全部阵亡，主公仍然存活。",
-        };
-      } else if (lord.alive && traitorAlive && alive.length === 2 && !nonLordNonTraitorAlive) {
-        gameState.prompt = "内奸已进入单挑局面：击败主公即可获胜。";
-      }
-      if (gameState.gameOver) {
-        gameState.phase = PHASES.GAME_OVER;
-        gameState.busy = true;
-        resetSelections();
-        gameState.players.forEach((player) => {
-          player.revealed = true;
-        });
-        rules.addLog({
-          actor: "系统",
-          card: "终局",
-          result: `${gameState.gameOver.title}：${gameState.gameOver.summary}`,
-        });
-        render.update();
-        return true;
-      }
-      return false;
-    },
-
-    addLog(entry) {
-      const round = `第 ${gameState.round} 轮`;
-      const phase = PHASE_LABELS[gameState.phase] || "流程";
-      const actor = entry.actor || activePlayer()?.name || "系统";
-      const card = entry.card ? `｜${actor} 使用【${entry.card}】` : `｜${actor}`;
-      const target = entry.target ? ` 对 ${entry.target}` : "";
-      const result = entry.result ? `，${entry.result}` : "。";
-      const text = `${round}｜${phase}${card}${target}${result}`;
-      gameState.logs.unshift({ ...entry, text });
-      gameState.logs = gameState.logs.slice(0, 80);
-    },
-  };
-
-  const ai = {
-    takeTurn(player) {
-      if (!player || !player.alive || gameState.gameOver) return;
-      let steps = 0;
-      while (gameState.phase === PHASES.PLAY && activePlayer()?.id === player.id && steps < maxAiSteps) {
-        const decision = ai.choosePlay(player);
-        if (!decision) break;
-        const used = rules.useCard(player, decision.card, decision.target);
-        if (!used) break;
-        steps += 1;
-        if (gameState.gameOver) return;
-      }
-      if (!gameState.gameOver && activePlayer()?.id === player.id) {
-        ai.discardDown(player);
-      }
-    },
-
-    choosePlay(player) {
-      const playable = player.hand
-        .map((card) => ({ card, permission: rules.canUseCard(player, card) }))
-        .filter((item) => item.permission.ok)
-        .map((item) => item.card);
-      const peach = playable.find((card) => card.key === CARD_NAMES.TAO);
-      if (peach && player.hp < Math.min(2, player.maxHp)) return { card: peach, target: null };
-      const harvest = playable.find((card) => card.key === CARD_NAMES.HARVEST);
-      if (harvest) return { card: harvest, target: null };
-      const attackCard = playable.find((card) => card.key === CARD_NAMES.SHA || card.key === CARD_NAMES.DUEL);
-      if (attackCard) return { card: attackCard, target: ai.chooseTarget(player, attackCard) };
-      const trickCard = playable.find((card) => card.key === CARD_NAMES.STEAL || card.key === CARD_NAMES.DISMANTLE);
-      if (trickCard) return { card: trickCard, target: ai.chooseTarget(player, trickCard) };
-      if (peach) return { card: peach, target: null };
-      return null;
-    },
-
-    chooseTarget(player, card) {
-      const targets = rules.legalTargets(player, card);
-      if (!targets.length) return null;
-      return targets
-        .map((target) => ({ target, score: ai.threatScore(player, target) }))
-        .sort((a, b) => b.score - a.score)[0].target;
-    },
-
-    threatScore(player, target) {
-      let score = 10 - target.hp;
-      if (player.role === ROLES.REBEL && target.role === ROLES.LORD) score += 40;
-      if (player.role === ROLES.LOYALIST) {
-        if (target.role === ROLES.LORD) score -= 100;
-        if (target.revealed && (target.role === ROLES.REBEL || target.role === ROLES.TRAITOR)) score += 28;
-        if (target.attackedLord) score += 16;
-      }
-      if (player.role === ROLES.TRAITOR) {
-        const alive = gameState.players.filter((item) => item.alive);
-        if (target.role === ROLES.LORD && alive.length > 2) score -= 18;
-        if (target.role !== ROLES.LORD && target.hp <= 2) score += 18;
-        if (target.attackedLord) score += 8;
-      }
-      if (player.role === ROLES.LORD) {
-        if (target.revealed && target.role === ROLES.LOYALIST) score -= 100;
-        if (target.attackedLord) score += 18;
-        if (target.revealed && target.role !== ROLES.LOYALIST) score += 20;
-      }
-      return score;
-    },
-
-    discardDown(player) {
-      rules.enterDiscardPhase();
-      let guard = 0;
-      while (!gameState.gameOver && gameState.phase === PHASES.DISCARD && player.hand.length > player.hp && guard < 20) {
-        const candidate = ai.lowestValueCard(player);
-        rules.discardFromHand(player, candidate);
-        guard += 1;
-      }
-      if (!gameState.gameOver && activePlayer()?.id === player.id && gameState.phase !== PHASES.GAME_OVER) {
-        rules.endTurn();
-      }
-    },
-
-    lowestValueCard(player) {
-      const values = {
-        [CARD_NAMES.SHAN]: player.hp <= 2 ? 7 : 2,
-        [CARD_NAMES.SHA]: 4,
-        [CARD_NAMES.TAO]: player.hp < player.maxHp ? 8 : 5,
-        [CARD_NAMES.HARVEST]: 6,
-        [CARD_NAMES.DUEL]: 4,
-        [CARD_NAMES.DISMANTLE]: 3,
-        [CARD_NAMES.STEAL]: 3,
-      };
-      return [...player.hand].sort((a, b) => (values[a.key] || 0) - (values[b.key] || 0))[0];
-    },
-  };
-
-  function firstCardOf(player, key) {
-    return player?.hand.find((card) => card.key === key) || null;
+  function finishGame(state, winner) {
+    state.status = GameStatus.FINISHED;
+    state.winner = winner;
+    state.actionPoints = 0;
+    state.players.forEach((player) => {
+      player.revealedRole = true;
+    });
+    logEvent(state, "系统", "终局", null, `${winner} 胜利。`);
+    if (state === gameState) renderApp(gameState);
   }
 
   function removeCard(player, card) {
-    if (!player || !card) return null;
     const index = player.hand.findIndex((item) => item.id === card.id);
-    if (index === -1) return null;
-    return player.hand.splice(index, 1)[0];
+    if (index >= 0) return player.hand.splice(index, 1)[0];
+    return null;
   }
 
-  function takeRandomCard(player) {
-    if (!player?.hand.length) return null;
-    const index = Math.floor(Math.random() * player.hand.length);
-    return player.hand.splice(index, 1)[0];
+  // AI
+  function scheduleAiTurn() {
+    if (typeof setTimeout === "undefined") return;
+    setTimeout(() => runAiTurn(), 350);
   }
 
+  function runAiTurn() {
+    if (gameState.status !== GameStatus.PLAYING) return result(false, "游戏未进行。");
+    const player = getCurrentPlayer();
+    if (!player || player.isHuman) return result(false, "当前不是 AI。");
+    let guard = 0;
+    let playActions = 0;
+    while (gameState.status === GameStatus.PLAYING && !getCurrentPlayer().isHuman && guard < 20) {
+      guard += 1;
+      const aiPlayer = getCurrentPlayer();
+      if (gameState.phase === Phase.PREPARE) {
+        advancePhase();
+      } else if (gameState.phase === Phase.DRAW) {
+        advancePhase();
+      } else if (gameState.phase === Phase.PLAY) {
+        if (playActions >= 2) {
+          advancePhase();
+          continue;
+        }
+        const acted = aiPlayOne(aiPlayer);
+        if (acted) playActions += 1;
+        else advancePhase();
+      } else if (gameState.phase === Phase.DISCARD || gameState.phase === Phase.END) {
+        advancePhase();
+      }
+    }
+    if (guard >= 20) {
+      gameState.error = "AI 回合超过 20 步，已强制结束。";
+      logEvent(gameState, "系统", "AI 防卡死", null, "AI 回合超过 20 步，强制切换到下一名玩家。");
+      console.error(gameState.error);
+      moveToNextPlayer();
+      renderApp(gameState);
+    }
+    return result(true, "AI 行动完成。");
+  }
+
+  function aiPlayOne(player) {
+    const peach = player.hand.find((card) => card.key === CardKey.TAO);
+    if (peach && player.hp < player.maxHp) return useCard(player.id, peach.id).ok;
+    const harvest = player.hand.find((card) => card.key === CardKey.HARVEST);
+    if (harvest) return useCard(player.id, harvest.id).ok;
+    const card = player.hand.find((item) => [CardKey.SHA, CardKey.DUEL, CardKey.DISMANTLE, CardKey.STEAL].includes(item.key));
+    if (!card) return false;
+    const target = chooseAiTarget(player);
+    if (!target) return false;
+    return useCard(player.id, card.id, target.id).ok;
+  }
+
+  function chooseAiTarget(player) {
+    const candidates = gameState.players.filter((target) => target.alive && target.id !== player.id);
+    if (!candidates.length) return null;
+    const lord = getLord();
+    if (player.role === Role.REBEL && lord?.alive) return lord;
+    if (player.role === Role.LOYALIST || player.role === Role.LORD) {
+      const exposed = candidates.find((target) => target.revealedRole && [Role.REBEL, Role.TRAITOR].includes(target.role));
+      if (exposed) return exposed;
+    }
+    if (player.role === Role.TRAITOR) {
+      const nonLord = candidates.filter((target) => target.role !== Role.LORD);
+      if (nonLord.length) return nonLord.sort((a, b) => a.hp - b.hp)[0];
+    }
+    return candidates.sort((a, b) => a.hp - b.hp)[0];
+  }
+
+  // render
+  function renderApp(state = gameState) {
+    const validation = validateState(state);
+    state.error = validation.ok ? state.error : validation.errors.join("；");
+    renderVersion(state);
+    renderError(state.error);
+    if (!validation.ok) return;
+    if (state.status === GameStatus.IDLE) renderIdle(state);
+    if (state.status === GameStatus.PLAYING) renderPlaying(state);
+    if (state.status === GameStatus.FINISHED) renderFinished(state);
+    renderDebug(state);
+  }
+
+  function renderIdle() {
+    setText("roundNo", 0);
+    setText("statusPhase", "未开始");
+    setText("statusActor", "未开始");
+    setText("deckCount", "未开始");
+    setText("discardCount", "未开始");
+    setText("deckBadge", "未开始");
+    setText("discardBadge", "未开始");
+    setText("lastCardName", "未开始");
+    setText("phaseLabel", "未开始");
+    setText("currentPlayerName", "未开始");
+    setText("promptText", "点击“开始游戏”开始一局。");
+    setText("statusLastCard", "未开始");
+    setText("statusAction", 0);
+    setText("actionCount", 0);
+    setText("handTitle", "手牌区");
+    setText("handCount", "未开始");
+    setHtml("players", "");
+    setHtml("battleLog", "");
+    setHtml("hand", "点击开始游戏开始一局");
+    $("#hand")?.classList.add("empty-hand");
+    setHidden("newGameBtn", true);
+    $(".table")?.classList.add("idle-table");
+    $$(".log-panel, .board, .hand-zone").forEach((node) => {
+      node.hidden = true;
+    });
+    hidePlayingOnly();
+    setHidden("startGameBtn", false);
+    setText("startGameBtn", "开始游戏");
+    setHidden("helpBtn", false);
+    setHidden("gameOverPanel", true);
+  }
+
+  function renderPlaying(state) {
+    const current = getCurrentPlayer(state);
+    const human = getHuman(state);
+    if (!current || !human) return;
+    setText("roundNo", state.round);
+    setText("statusPhase", PhaseLabel[state.phase]);
+    setText("statusActor", current.name);
+    setText("deckCount", state.deck.length);
+    setText("discardCount", state.discardPile.length);
+    setText("deckBadge", state.deck.length);
+    setText("discardBadge", state.discardPile.length);
+    setText("lastCardName", state.lastCard ? `【${state.lastCard.name}】` : "无");
+    setText("phaseLabel", PhaseLabel[state.phase]);
+    setText("currentPlayerName", current.name);
+    setText("promptText", promptForState(state, current));
+    setText("objectiveText", `你的身份：【${human.role}】。目标：${OBJECTIVES[human.role]}`);
+    setText("statusLastCard", state.lastCard ? `【${state.lastCard.name}】` : "无");
+    setText("statusAction", state.actionPoints);
+    setText("actionCount", state.actionPoints);
+    setText("handTitle", "你的手牌 / 当前体力");
+    setText("handCount", `${human.hand.length} / ${human.hp}`);
+    renderPlayers(state);
+    renderHand(human);
+    renderLogs(state);
+    setHidden("newGameBtn", false);
+    $(".table")?.classList.remove("idle-table");
+    $$(".log-panel, .board, .hand-zone").forEach((node) => {
+      node.hidden = false;
+    });
+    showPlayingOnly(state);
+    setHidden("startGameBtn", true);
+    setHidden("gameOverPanel", true);
+  }
+
+  function renderFinished(state) {
+    renderPlaying(state);
+    hidePlayingActions();
+    setText("statusPhase", "已结束");
+    setText("phaseLabel", "已结束");
+    setText("promptText", `${state.winner} 胜利。所有身份已公开。`);
+    setText("statusAction", 0);
+    setText("actionCount", 0);
+    setHidden("startGameBtn", false);
+    setText("startGameBtn", "再来一局");
+    const panel = $("#gameOverPanel");
+    if (!panel) return;
+    panel.hidden = false;
+    panel.innerHTML = `
+      <h2>${escapeHtml(state.winner)} 胜利</h2>
+      <p>${escapeHtml(state.players.map((player) => `${player.name}：${player.role}，${player.alive ? "存活" : "死亡"}`).join("；"))}</p>
+      <ol>${state.logs.slice(0, 8).map((log) => `<li>${escapeHtml(formatLog(log))}</li>`).join("")}</ol>
+    `;
+  }
+
+  function renderPlayers(state) {
+    setHtml(
+      "players",
+      state.players
+        .map((player) => {
+          const current = player.id === state.currentPlayerId ? " current-turn" : "";
+          const pending = state.pendingTargetCardId && getLegalTargets(state, getHuman(state).id, state.pendingTargetCardId).some((target) => target.id === player.id) ? " targetable" : "";
+          const roleLabel = player.revealedRole ? player.role : "身份未明";
+          const hearts = Array.from({ length: player.maxHp }, (_, index) => `<span class="dot ${index < player.hp ? "on" : ""}">♥</span>`).join("");
+          return `
+            <article class="hero ${player.position}${player.isHuman ? " player" : ""}${player.alive ? "" : " defeated"}${current}${pending}" data-id="${player.id}">
+              <header class="hero-header">
+                <span>${escapeHtml(player.faction)} · ${escapeHtml(player.name)}</span>
+                <strong class="hero-hp">${player.hp}</strong>
+              </header>
+              <div class="portrait" data-glyph="${escapeHtml(player.glyph)}">
+                <span class="role-badge">${escapeHtml(roleLabel)}</span>
+                <span class="turn-badge">${player.id === state.currentPlayerId ? "当前回合" : player.alive ? "存活" : "死亡"}</span>
+              </div>
+              <footer class="hero-meta">
+                <span>手牌 ${player.hand.length}</span>
+                <span class="hp-dots">${hearts}</span>
+              </footer>
+            </article>
+          `;
+        })
+        .join(""),
+    );
+    $$(".hero").forEach((node) => node.addEventListener("click", () => selectTarget(node.dataset.id)));
+  }
+
+  function promptForState(state, current) {
+    if (!current.isHuman) return `${current.name} 正在行动。`;
+    if (state.pendingTargetCardId) return "请选择一名目标。";
+    if (state.phase === Phase.PREPARE) return "准备阶段：点击“推进阶段”进入摸牌阶段。";
+    if (state.phase === Phase.DRAW) return "摸牌阶段：已摸 2 张牌，点击“推进阶段”进入出牌阶段。";
+    if (state.phase === Phase.PLAY) return "出牌阶段：选择可用手牌；需要目标的牌会提示选择角色。";
+    if (state.phase === Phase.DISCARD) return "弃牌阶段：系统会把手牌弃到当前体力值。";
+    if (state.phase === Phase.END) return "结束阶段：点击“推进阶段”切换到下一名存活角色。";
+    return "当前局面已初始化。";
+  }
+
+  function renderHand(player) {
+    const root = $("#hand");
+    if (!root) return;
+    root.classList.remove("empty-hand");
+    root.innerHTML = player.hand
+      .map((card) => {
+        const permission = canUseCard(player, card, gameState);
+        const selected = gameState.selectedCardId === card.id || gameState.pendingTargetCardId === card.id;
+        return `
+          <button class="card${permission.ok ? "" : " unplayable"}${selected ? " selected" : ""}" data-id="${card.id}" type="button" title="${escapeHtml(permission.reason)}">
+            <span class="card-rank"><span>${escapeHtml(card.rank)}</span><span>${escapeHtml(card.suit)}</span></span>
+            <span class="card-type">${escapeHtml(card.typeLabel)}</span>
+            <span class="card-art">${escapeHtml(card.glyph)}</span>
+            <span class="card-name">${escapeHtml(card.name)}</span>
+            <span class="card-desc">${escapeHtml(card.desc)}</span>
+            <span class="card-hint">${escapeHtml(permission.reason)}</span>
+          </button>
+        `;
+      })
+      .join("");
+    $$(".card").forEach((node) => node.addEventListener("click", () => selectCard(node.dataset.id)));
+  }
+
+  function renderLogs(state) {
+    setHtml("battleLog", state.logs.map((log) => `<li>${escapeHtml(formatLog(log))}</li>`).join(""));
+  }
+
+  function renderVersion(state) {
+    setText("buildVersion", BUILD_VERSION);
+    setText("buildTime", BUILD_TIME);
+    setText("commitHash", COMMIT_HASH);
+    setText("runtimeMode", locationMode());
+    setText("seedValue", state.seed || "-");
+    setText("debugValue", state.debug ? "on" : "off");
+    setText("demoValue", state.demo ? "on" : "off");
+  }
+
+  function renderError(error) {
+    const banner = $("#diagnosticBanner");
+    if (!banner) return;
+    banner.hidden = !error;
+    banner.textContent = error || "";
+  }
+
+  function renderDebug(state) {
+    const toggle = $("#debugToggleBtn");
+    if (toggle) toggle.hidden = !state.debug;
+    const panel = $("#debugPanel");
+    const content = $("#debugContent");
+    if (panel) panel.hidden = !state.debugPanelOpen;
+    if (!panel || !content || !state.debugPanelOpen) return;
+    content.innerHTML = `
+      <div class="debug-box"><strong>state</strong><br>status: ${state.status}<br>round: ${state.round}<br>phase: ${state.phase || "null"}<br>currentPlayerId: ${state.currentPlayerId || "null"}<br>deck.length: ${state.deck.length}<br>discardPile.length: ${state.discardPile.length}<br>selectedCardId: ${state.selectedCardId || "null"}<br>pendingTargetCardId: ${state.pendingTargetCardId || "null"}<br>winner: ${state.winner || "null"}</div>
+      <div class="debug-box"><strong>players</strong><pre>${escapeHtml(JSON.stringify(state.players.map((player) => ({ id: player.id, name: player.name, role: player.role, hp: player.hp, hand: player.hand.length, alive: player.alive })), null, 2))}</pre></div>
+      <div class="debug-box"><strong>logs</strong><ol>${state.logs.slice(0, 10).map((log) => `<li>${escapeHtml(formatLog(log))}</li>`).join("")}</ol></div>
+    `;
+  }
+
+  function hidePlayingOnly() {
+    [".objective-card", ".status-card", "#playBtn", "#endTurnBtn", "#copySeedBtn", ".timer"].forEach((selector) => {
+      $$(selector).forEach((node) => {
+        node.hidden = true;
+      });
+    });
+  }
+
+  function showPlayingOnly(state) {
+    [".objective-card", ".status-card", "#copySeedBtn", ".timer"].forEach((selector) => {
+      $$(selector).forEach((node) => {
+        node.hidden = false;
+      });
+    });
+    const current = getCurrentPlayer(state);
+    const humanTurn = current?.isHuman && state.status === GameStatus.PLAYING;
+    const selectingTarget = Boolean(state.pendingTargetCardId);
+    setHidden("playBtn", !(humanTurn && state.phase === Phase.PLAY && selectingTarget));
+    setText("playBtn", selectingTarget ? "取消选择" : "出牌");
+    setHidden("endTurnBtn", !humanTurn);
+    const labelByPhase = {
+      [Phase.PREPARE]: "继续",
+      [Phase.DRAW]: "继续",
+      [Phase.PLAY]: "结束出牌",
+      [Phase.DISCARD]: "自动弃牌",
+      [Phase.END]: "结束回合",
+    };
+    setText("endTurnBtn", labelByPhase[state.phase] || "继续");
+  }
+
+  function hidePlayingActions() {
+    ["#playBtn", "#endTurnBtn"].forEach((selector) => {
+      const node = $(selector);
+      if (node) node.hidden = true;
+    });
+  }
+
+  // events
+  function selectCard(cardId) {
+    if (gameState.status !== GameStatus.PLAYING) return;
+    const human = getHuman();
+    const card = getCard(human, cardId);
+    const permission = canUseCard(human, card);
+    if (!permission.ok) {
+      gameState.error = permission.reason;
+      renderApp(gameState);
+      return;
+    }
+    gameState.error = null;
+    if (card.needsTarget) {
+      gameState.selectedCardId = card.id;
+      gameState.pendingTargetCardId = card.id;
+      renderApp(gameState);
+      return;
+    }
+    useCard(human.id, card.id);
+  }
+
+  function selectTarget(targetId) {
+    if (!gameState.pendingTargetCardId) return;
+    const human = getHuman();
+    useCard(human.id, gameState.pendingTargetCardId, targetId);
+  }
+
+  function bindEvents() {
+    $("#startGameBtn")?.addEventListener("click", () => startGame());
+    $("#newGameBtn")?.addEventListener("click", () => startGame());
+    $("#helpBtn")?.addEventListener("click", () => $("#helpDialog")?.showModal());
+    $("#clearLogBtn")?.addEventListener("click", () => {
+      gameState.logs = [];
+      renderApp(gameState);
+    });
+    $("#playBtn")?.addEventListener("click", () => {
+      const human = getHuman();
+      if (gameState.pendingTargetCardId) {
+        gameState.error = null;
+        gameState.selectedCardId = null;
+        gameState.pendingTargetCardId = null;
+        renderApp(gameState);
+      } else if (gameState.selectedCardId) {
+        useCard(human.id, gameState.selectedCardId);
+      }
+    });
+    $("#endTurnBtn")?.addEventListener("click", () => {
+      advancePhase();
+    });
+    $("#copySeedBtn")?.addEventListener("click", () => {
+      const url = reproducibleUrl();
+      if (navigator.clipboard?.writeText) navigator.clipboard.writeText(url);
+      gameState.error = `复现链接：${url}`;
+      renderApp(gameState);
+    });
+    $("#debugToggleBtn")?.addEventListener("click", () => {
+      gameState.debugPanelOpen = !gameState.debugPanelOpen;
+      renderApp(gameState);
+    });
+    $("#closeDebugBtn")?.addEventListener("click", () => {
+      gameState.debugPanelOpen = false;
+      renderApp(gameState);
+    });
+    $("#debugRestartBtn")?.addEventListener("click", () => startGame({ seed: gameState.seed, debug: true, demo: gameState.demo }));
+    $("#debugDrawBtn")?.addEventListener("click", () => drawCards(gameState.currentPlayerId, 2));
+    $("#debugAdvancePhaseBtn")?.addEventListener("click", () => advancePhase());
+    $("#debugNextPlayerBtn")?.addEventListener("click", () => {
+      if (gameState.status === GameStatus.PLAYING) {
+        moveToNextPlayer();
+        renderApp(gameState);
+      }
+    });
+    $("#debugAiStepBtn")?.addEventListener("click", () => runAiTurn());
+    $("#debugExportBtn")?.addEventListener("click", () => {
+      const field = $("#debugStateJson");
+      if (field) field.value = exportState();
+    });
+    $("#debugImportBtn")?.addEventListener("click", () => {
+      const field = $("#debugStateJson");
+      importState(field?.value || "");
+    });
+  }
+
+  // debug
+  function exportState() {
+    return JSON.stringify({ ...gameState, rng: undefined }, null, 2);
+  }
+
+  function importState(text) {
+    try {
+      const parsed = JSON.parse(text);
+      parsed.rng = parsed.seed ? seededRandom(parsed.seed) : Math.random;
+      setState(parsed);
+      renderApp(gameState);
+      return result(true, "导入成功。");
+    } catch (error) {
+      gameState.error = `导入失败：${error.message}`;
+      renderApp(gameState);
+      return result(false, gameState.error);
+    }
+  }
+
+  function reproducibleUrl() {
+    if (typeof window === "undefined") return `?seed=${gameState.seed || ""}&debug=1`;
+    const url = new URL(window.location.href);
+    if (gameState.seed) url.searchParams.set("seed", gameState.seed);
+    url.searchParams.set("debug", "1");
+    return url.toString();
+  }
+
+  function locationMode() {
+    if (typeof window === "undefined") return "test";
+    return window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1" ? "dev" : "production";
+  }
+
+  function resetToIdle() {
+    setState(createInitialState());
+    renderApp(gameState);
+    return gameState;
+  }
+
+  function formatLog(log) {
+    if (typeof log === "string") return log;
+    const phase = PhaseLabel[log.phase] || "流程";
+    const target = log.targetName ? ` 对 ${log.targetName}` : "";
+    const card = log.cardName ? ` 使用【${log.cardName}】` : "";
+    return `第 ${log.round} 轮｜${phase}｜${log.actorName || "系统"}${target}${card ? card : log.action ? ` ${log.action}` : ""}，${log.result}`;
+  }
+
+  // DOM helpers
+  const $ = (selector) => (typeof document === "undefined" ? null : document.querySelector(selector));
+  const $$ = (selector) => (typeof document === "undefined" ? [] : Array.from(document.querySelectorAll(selector)));
+  function setText(id, value) {
+    const node = $(`#${id}`);
+    if (node) node.textContent = value;
+  }
+  function setHtml(id, value) {
+    const node = $(`#${id}`);
+    if (node) node.innerHTML = value;
+  }
+  function setHidden(id, value) {
+    const node = $(`#${id}`);
+    if (node) node.hidden = value;
+  }
   function escapeHtml(value) {
     return String(value)
       .replace(/&/g, "&amp;")
@@ -754,267 +1113,47 @@
       .replace(/"/g, "&quot;");
   }
 
-  function getRoleLabel(player) {
-    if (!player) return "未知";
-    if (player.revealed || player.isHuman || player.role === ROLES.LORD) return player.role;
-    return "身份未明";
-  }
-
-  function cardReason(player, card) {
-    const result = rules.canUseCard(player, card);
-    return result.ok ? "可使用" : result.reason;
-  }
-
-  const render = {
-    update() {
-      if (typeof document === "undefined") return;
-      const player = activePlayer() || {};
-      const human = getHuman() || { hand: [], hp: 0, maxHp: 0, role: ROLES.LORD };
-      render.players();
-      render.hand();
-      render.logs();
-      render.gameOver();
-      setText("roundNo", gameState.round);
-      setText("deckCount", gameState.deck.length);
-      setText("discardCount", gameState.discard.length);
-      setText("deckBadge", gameState.deck.length);
-      setText("discardBadge", gameState.discard.length);
-      setText("currentPlayerName", player.name || "未开始");
-      setText("phaseLabel", PHASE_LABELS[gameState.phase] || "流程");
-      setText("actionCount", gameState.actionPoints);
-      setText("handCount", `${human.hand.length} / ${Math.max(human.hp, 0)}`);
-      setText("promptText", gameState.prompt);
-      setText("lastCardName", gameState.lastCard);
-      setText("objectiveText", `你的身份：【${human.role}】。目标：${OBJECTIVES[human.role] || ""}`);
-      setText("statusPhase", PHASE_LABELS[gameState.phase] || "流程");
-      setText("statusActor", player.name || "未开始");
-      setText("statusLastCard", gameState.lastCard);
-      setText("statusAction", gameState.actionPoints);
-      const playButton = document.querySelector("#playBtn");
-      const endButton = document.querySelector("#endTurnBtn");
-      const startButton = document.querySelector("#startGameBtn");
-      if (startButton) {
-        startButton.textContent = gameState.phase === PHASES.READY ? "开始游戏" : "重新开局";
-      }
-      if (playButton) {
-        const selected = findCard(human, gameState.selectedCardId);
-        playButton.disabled =
-          gameState.busy ||
-          gameState.gameOver ||
-          gameState.phase !== PHASES.PLAY ||
-          activePlayer()?.id !== human.id ||
-          !selected ||
-          !rules.canUseCard(human, selected).ok ||
-          (selected.needsTarget && !gameState.selectedTargetId);
-      }
-      if (endButton) {
-        const needDiscard = gameState.phase === PHASES.DISCARD && human.hand.length > human.hp;
-        endButton.disabled = gameState.busy || gameState.gameOver || activePlayer()?.id !== human.id || needDiscard;
-        endButton.textContent = gameState.phase === PHASES.PLAY ? "结束出牌" : gameState.phase === PHASES.DISCARD ? "完成弃牌" : "结束阶段";
-      }
-    },
-
-    players() {
-      const root = document.querySelector("#players");
-      if (!root) return;
-      root.innerHTML = gameState.players
-        .map((player) => {
-          const dots = Array.from({ length: player.maxHp }, (_, index) => `<span class="dot ${index < player.hp ? "on" : ""}">♥</span>`).join("");
-          const selected = gameState.selectedTargetId === player.id ? " selected-target" : "";
-          const current = activePlayer()?.id === player.id ? " current-turn" : "";
-          const targetable = render.isTargetable(player) ? " targetable" : "";
-          return `
-            <article class="hero ${player.position}${player.isHuman ? " player" : ""}${player.alive ? "" : " defeated"}${selected}${current}${targetable}" data-id="${player.id}">
-              <header class="hero-header">
-                <span>${escapeHtml(player.faction)} · ${escapeHtml(player.name)}</span>
-                <strong class="hero-hp">${Math.max(player.hp, 0)}</strong>
-              </header>
-              <div class="portrait" data-glyph="${escapeHtml(player.glyph)}">
-                <span class="role-badge">${escapeHtml(getRoleLabel(player))}</span>
-                <span class="turn-badge">${activePlayer()?.id === player.id ? "当前回合" : player.alive ? "存活" : "阵亡"}</span>
-              </div>
-              <footer class="hero-meta">
-                <span>${escapeHtml(player.skill)} · 手牌 ${player.hand.length}</span>
-                <span class="hp-dots">${dots}</span>
-              </footer>
-            </article>
-          `;
-        })
-        .join("");
-      document.querySelectorAll(".hero").forEach((node) => {
-        node.addEventListener("click", () => events.selectTarget(node.dataset.id));
-      });
-    },
-
-    isTargetable(player) {
-      const human = getHuman();
-      const card = findCard(human, gameState.selectedCardId);
-      return Boolean(card?.needsTarget && rules.legalTargets(human, card).some((target) => target.id === player.id));
-    },
-
-    hand() {
-      const root = document.querySelector("#hand");
-      const human = getHuman();
-      if (!root || !human) return;
-      root.innerHTML = human.hand
-        .map((card) => {
-          const selected = gameState.selectedCardId === card.id ? " selected" : "";
-          const permission = rules.canUseCard(human, card);
-          const discardMode = gameState.phase === PHASES.DISCARD && activePlayer()?.id === human.id;
-          const usable = permission.ok || discardMode;
-          return `
-            <button class="card${selected}${usable ? "" : " unplayable"}" data-id="${card.id}" type="button" title="${escapeHtml(discardMode ? "点击弃置" : cardReason(human, card))}">
-              <span class="card-rank"><span>${escapeHtml(card.rank)}</span><span>${escapeHtml(card.suit)}</span></span>
-              <span class="card-type">${escapeHtml(card.typeLabel)}</span>
-              <span class="card-art">${escapeHtml(card.glyph)}</span>
-              <span class="card-name">${escapeHtml(card.name)}</span>
-              <span class="card-desc">${escapeHtml(card.desc)}</span>
-              <span class="card-hint">${escapeHtml(discardMode ? "弃置" : cardReason(human, card))}</span>
-            </button>
-          `;
-        })
-        .join("");
-      document.querySelectorAll(".card").forEach((node) => {
-        node.addEventListener("click", () => events.selectCard(node.dataset.id));
-      });
-    },
-
-    logs() {
-      const root = document.querySelector("#battleLog");
-      if (!root) return;
-      root.innerHTML = gameState.logs.map((entry) => `<li>${escapeHtml(entry.text)}</li>`).join("");
-    },
-
-    gameOver() {
-      const panel = document.querySelector("#gameOverPanel");
-      if (!panel) return;
-      if (!gameState.gameOver) {
-        panel.hidden = true;
-        panel.innerHTML = "";
-        return;
-      }
-      panel.hidden = false;
-      const identities = gameState.players.map((player) => `${player.name}：${player.role}${player.alive ? "（存活）" : "（阵亡）"}`).join("；");
-      const keyLogs = gameState.logs
-        .filter((entry) => /阵亡|终局|伤害|胜利|濒死/.test(entry.text))
-        .slice(0, 8)
-        .map((entry) => `<li>${escapeHtml(entry.text)}</li>`)
-        .join("");
-      panel.innerHTML = `
-        <h2>${escapeHtml(gameState.gameOver.title)}</h2>
-        <p>${escapeHtml(gameState.gameOver.summary)}</p>
-        <p>${escapeHtml(identities)}</p>
-        <ol>${keyLogs}</ol>
-      `;
-    },
-  };
-
-  function setText(id, value) {
-    const node = document.querySelector(`#${id}`);
-    if (node) node.textContent = value;
-  }
-
-  const events = {
-    selectCard(cardId) {
-      const human = getHuman();
-      const card = findCard(human, cardId);
-      if (!human || !card || gameState.busy || gameState.gameOver || activePlayer()?.id !== human.id) return;
-      if (gameState.phase === PHASES.DISCARD) {
-        rules.discardFromHand(human, card);
-        return;
-      }
-      const permission = rules.canUseCard(human, card);
-      if (!permission.ok) {
-        gameState.prompt = permission.reason;
-        render.update();
-        return;
-      }
-      gameState.selectedCardId = card.id;
-      gameState.selectedTargetId = null;
-      if (!card.needsTarget) {
-        rules.useCard(human, card, null);
-        return;
-      }
-      gameState.prompt = `请选择一名目标来使用【${card.name}】。`;
-      render.update();
-    },
-
-    selectTarget(playerId) {
-      const human = getHuman();
-      const card = findCard(human, gameState.selectedCardId);
-      const target = findPlayer(playerId);
-      if (!human || !card || !target || gameState.busy || gameState.gameOver) return;
-      if (!card.needsTarget) return;
-      if (!rules.legalTargets(human, card).some((candidate) => candidate.id === target.id)) {
-        gameState.prompt = "目标无效，请选择一名存活敌方角色。";
-        render.update();
-        return;
-      }
-      gameState.selectedTargetId = target.id;
-      gameState.prompt = `已选择 ${target.name}，点击“出牌”结算【${card.name}】。`;
-      render.update();
-    },
-
-    playSelected() {
-      const human = getHuman();
-      const card = findCard(human, gameState.selectedCardId);
-      const target = findPlayer(gameState.selectedTargetId);
-      rules.useCard(human, card, target);
-    },
-
-    endPhase() {
-      const human = getHuman();
-      if (!human || gameState.busy || gameState.gameOver || activePlayer()?.id !== human.id) return;
-      if (gameState.phase === PHASES.PLAY) {
-        rules.enterDiscardPhase();
-      } else if (gameState.phase === PHASES.DISCARD) {
-        if (human.hand.length <= human.hp) rules.endTurn();
-        else {
-          gameState.prompt = `还需要弃置 ${human.hand.length - human.hp} 张手牌。`;
-          render.update();
-        }
-      }
-    },
-
-    bind() {
-      document.querySelector("#playBtn")?.addEventListener("click", events.playSelected);
-      document.querySelector("#endTurnBtn")?.addEventListener("click", events.endPhase);
-      document.querySelector("#newGameBtn")?.addEventListener("click", rules.startGame);
-      document.querySelector("#clearLogBtn")?.addEventListener("click", () => {
-        gameState.logs = [];
-        render.logs();
-      });
-      document.querySelector("#helpBtn")?.addEventListener("click", () => {
-        document.querySelector("#helpDialog")?.showModal();
-      });
-      document.querySelector("#startGameBtn")?.addEventListener("click", rules.startGame);
-    },
-  };
-
   const api = {
+    GameStatus,
+    GAME_STATUS,
+    Phase,
     PHASES,
-    ROLES,
-    CARD_TYPES,
-    CARD_NAMES,
-    FACTIONS,
+    Role,
+    CardKey,
     CARD_LIBRARY,
-    HERO_POOL,
-    OBJECTIVES,
-    gameState,
-    rules,
-    ai,
-    render,
-    events,
+    BUILD_VERSION,
+    BUILD_TIME,
+    createInitialState,
+    validateState,
     createDeck,
     createPlayers,
-    helpers: {
-      activePlayer,
-      findCard,
-      findPlayer,
-      removeCard,
-      firstCardOf,
+    shuffleDeck,
+    seededRandom,
+    startGame,
+    advancePhase,
+    drawCards,
+    heal,
+    useCard,
+    discardDownToHp,
+    damage,
+    checkVictory,
+    getLegalTargets,
+    getPlayableCards,
+    discardRandomCard,
+    killPlayer,
+    runAiTurn,
+    renderApp,
+    renderIdle,
+    renderPlaying,
+    renderFinished,
+    resetToIdle,
+    bindEvents,
+    exportState,
+    importState,
+    get gameState() {
+      return gameState;
     },
-    startGame: rules.startGame,
+    helpers: { getCurrentPlayer, getHuman, getPlayer, getCard, logEvent },
   };
 
   if (typeof module !== "undefined" && module.exports) {
@@ -1024,11 +1163,22 @@
 
   global.ThreeKingdomsGame = api;
   document.addEventListener("DOMContentLoaded", () => {
-    events.bind();
-    rules.startGame();
-    if (!gameState.tutorialSeen) {
-      gameState.tutorialSeen = true;
-      window.setTimeout(() => document.querySelector("#helpDialog")?.showModal(), 450);
-    }
+    const options = runtimeOptions();
+    const initialState = createInitialState();
+    initialState.debug = options.debug;
+    initialState.demo = options.demo;
+    initialState.seed = options.seed;
+    setState(initialState);
+    bindEvents();
+    if (options.demo) startGame(options);
+    else renderApp(gameState);
+    console.info("[ThreeKingdomsGame] startup", {
+      version: BUILD_VERSION,
+      status: gameState.status,
+      players: gameState.players.length,
+      deck: gameState.deck.length,
+      phase: gameState.phase,
+      currentPlayerId: gameState.currentPlayerId,
+    });
   });
 })(typeof window !== "undefined" ? window : globalThis);
